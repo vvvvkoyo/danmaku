@@ -5,7 +5,6 @@ import DanmakuCore
 /// コメント 1 件を、流すだけの状態になった CALayer に変換する。
 @MainActor
 enum CommentLayerFactory {
-    private static let strokePadding: CGFloat = 4
     private static let maxBitmapDimension: CGFloat = 16384
 
     static func make(comment: Comment, scale: CGFloat) -> (layer: CALayer, size: CGSize)? {
@@ -19,7 +18,10 @@ enum CommentLayerFactory {
         let strokeColor: CGColor = style.color.luminance > 0.5
             ? CGColor(gray: 0, alpha: 1)
             : CGColor(gray: 1, alpha: 1)
-        let strokeWidth = style.fontSize * 0.06
+        // 可視フチ幅。太いと e や a のカウンター（穴）をフチが食い潰すので細めに。
+        let strokeWidth = max(1.25, style.fontSize * 0.025)
+        // フチはグリフ境界から strokeWidth ぶん外へ広がるので、余白もそれに合わせる。
+        let strokePadding = strokeWidth + 2
 
         let attrs: [NSAttributedString.Key: Any] = [
             .font: font,
@@ -37,11 +39,9 @@ enum CommentLayerFactory {
             x: strokePadding - bounds.origin.x,
             y: strokePadding - bounds.origin.y)
 
-        // グリフの輪郭は文字の線が交差する箇所で重なり合っており、そのまま
-        // ストロークすると重なりの境界にもフチが描かれる。union に正規化して
-        // 「外周と穴だけ」の輪郭にしてから描く。
+        // CTLineDraw の .stroke 描画モードは属性の foregroundColor に上書きされて
+        // フチが描かれないため、グリフパスを取り出して自前で stroke + fill する。
         let glyphPath = Self.extractGlyphPath(from: line, at: origin)
-            .normalized(using: .winding)
 
         let cappedScale = min(scale, maxBitmapDimension / max(size.width, size.height))
         guard let image = rasterize(
@@ -105,22 +105,14 @@ enum CommentLayerFactory {
 
         ctx.scaleBy(x: scale, y: scale)
 
-        // 外側だけにストロークを描くため、グリフ内部をクリップで除外する
-        ctx.saveGState()
-        let clipPath = CGMutablePath()
-        clipPath.addRect(CGRect(origin: .zero, size: size))
-        clipPath.addPath(glyphPath)
-        ctx.addPath(clipPath)
-        ctx.clip(using: .evenOdd)
-
+        // ストロークはパスの中心線に乗るため、可視幅 strokeWidth のフチを出すには
+        // 2 倍幅で描き、内側半分を塗りで覆う。
         ctx.addPath(glyphPath)
         ctx.setStrokeColor(strokeColor)
         ctx.setLineWidth(strokeWidth * 2)
         ctx.setLineJoin(.round)
         ctx.strokePath()
-        ctx.restoreGState()
 
-        // 塗り
         ctx.addPath(glyphPath)
         ctx.setFillColor(fillColor)
         ctx.fillPath()
