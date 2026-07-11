@@ -91,24 +91,29 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         textField.focusRingType = .none
         textField.delegate = self
 
-        // ラベル文字（「サイズ」「速度」）は置かない。見た目で伝わる絵にする:
-        // サイズは「あ」の大きさそのもの、速度はカメ→ウサギ→稲妻。
+        // ラベル文字（「サイズ」「速度」）は置かない。視覚言語をひとつに揃える:
+        // サイズは●の大きさ（前注意的に伝わる）、速度は倍率の数値そのもの
+        // （速度に対応する静的な見た目は存在しないので、数値が一番誠実で誤読がない）。
         configureSegments(
             sizeSegments,
-            images: [9, 12, 15, 19].map { glyphImage("あ", fontSize: $0) },
+            images: [5, 8, 12, 16].map { dotImage(diameter: $0) },
             action: #selector(sizeSegmentChanged))
         for (index, preset) in Self.sizePresets.enumerated() {
             sizeSegments.setToolTip("\(preset.label) \(Int(preset.points))pt", forSegment: index)
         }
-        configureSegments(
-            speedSegments,
-            images: ["tortoise", "figure.walk", "hare", "bolt.fill"].map { name in
-                NSImage(systemSymbolName: name, accessibilityDescription: nil)!
-            },
-            action: #selector(speedSegmentChanged))
+
+        speedSegments.segmentCount = Self.speedPresets.count
         for (index, preset) in Self.speedPresets.enumerated() {
-            speedSegments.setToolTip("\(preset.label) ×\(preset.multiplier)", forSegment: index)
+            let label = preset.multiplier == preset.multiplier.rounded()
+                ? "×\(Int(preset.multiplier))"
+                : "×\(preset.multiplier)"
+            speedSegments.setLabel(label, forSegment: index)
+            speedSegments.setWidth(38, forSegment: index)
         }
+        speedSegments.segmentStyle = .roundRect
+        speedSegments.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        speedSegments.target = self
+        speedSegments.action = #selector(speedSegmentChanged)
 
         let swatches = NSStackView()
         swatches.orientation = .horizontal
@@ -127,15 +132,14 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         detailButton.target = self
         detailButton.action = #selector(toggleDetail)
 
-        // 詳細アイコンは対象（サイズ・速度）のすぐ隣に置く。右端だと
-        // 何を詳細化するボタンなのか繋がりが見えない。
+        // 詳細アイコンだけ meta 操作なので右端に離す（「もっと見る」の定位置）。
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
         let controls = NSStackView(views: [
-            sizeSegments, speedSegments, detailButton, swatches,
+            sizeSegments, speedSegments, swatches, spacer, detailButton,
         ])
         controls.orientation = .horizontal
-        controls.spacing = 12
-        controls.setCustomSpacing(8, after: speedSegments)
-        controls.setCustomSpacing(18, after: detailButton)
+        controls.spacing = 14
 
         // 詳細行: スライダーで4択の間・外の値も選べる（対数スケール）
         sizeSlider.minValue = 0
@@ -171,6 +175,9 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
             root.leadingAnchor.constraint(equalTo: effect.leadingAnchor),
             root.trailingAnchor.constraint(equalTo: effect.trailingAnchor),
             textField.widthAnchor.constraint(equalToConstant: Self.panelWidth - 32),
+            // 行がテキスト欄と同じ幅に広がらないとスペーサーが潰れて
+            // 詳細アイコンが右端に寄らない
+            controls.widthAnchor.constraint(equalTo: textField.widthAnchor),
             sizeSlider.widthAnchor.constraint(equalToConstant: 140),
             speedSlider.widthAnchor.constraint(equalToConstant: 140),
         ])
@@ -188,19 +195,11 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         control.action = action
     }
 
-    /// 文字を isTemplate な画像にする。ライト/ダーク外観に自動で馴染ませるため
-    /// （setLabel の文字はフォントサイズを段ごとに変えられない）。
-    private func glyphImage(_ string: String, fontSize: CGFloat) -> NSImage {
-        let text = NSAttributedString(string: string, attributes: [
-            .font: NSFont.systemFont(ofSize: fontSize, weight: .medium),
-            .foregroundColor: NSColor.black,
-        ])
-        let size = text.size()
-        let image = NSImage(
-            size: NSSize(width: ceil(size.width), height: ceil(size.height)),
-            flipped: false
-        ) { _ in
-            text.draw(at: .zero)
+    /// ●を isTemplate な画像にする（ライト/ダーク外観に自動追従）。
+    private func dotImage(diameter: CGFloat) -> NSImage {
+        let image = NSImage(size: NSSize(width: diameter, height: diameter), flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(ovalIn: rect).fill()
             return true
         }
         image.isTemplate = true
@@ -214,13 +213,13 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         let rgb = color.rgb
         button.layer!.backgroundColor = CGColor(
             srgbRed: rgb.red, green: rgb.green, blue: rgb.blue, alpha: 1)
-        button.layer!.cornerRadius = 9
+        button.layer!.cornerRadius = 6.5
         button.layer!.borderColor = NSColor.controlAccentColor.cgColor
         button.identifier = NSUserInterfaceItemIdentifier(color.rawValue)
         button.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            button.widthAnchor.constraint(equalToConstant: 18),
-            button.heightAnchor.constraint(equalToConstant: 18),
+            button.widthAnchor.constraint(equalToConstant: 13),
+            button.heightAnchor.constraint(equalToConstant: 13),
         ])
         return button
     }
