@@ -1,0 +1,9 @@
+<!-- danmaku のアイコン。右から左に流れる弾幕を、長さをずらした 3 本の流線で表す。
+     色はパレット（PaletteColor.swift / palette.ts）の白・黄・シアン。
+     Web/index.html のファビコン（data URI）はこれを URL エンコードしたもの。 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <rect width="100" height="100" rx="22" fill="#0d0f14"/>
+  <rect x="25" y="19" width="55" height="14" rx="7" fill="#FFFFFF"/>
+  <rect x="8" y="43" width="66" height="14" rx="7" fill="#FFFF4D"/>
+  <rect x="36" y="67" width="44" height="14" rx="7" fill="#4DFFFF"/>
+</svg>

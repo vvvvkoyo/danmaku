@@ -17,10 +17,32 @@ final class MenuBarController: NSObject {
         self.openPalette = openPalette
         super.init()
 
-        statusItem.button?.image = NSImage(
-            systemSymbolName: "text.bubble",
-            accessibilityDescription: "danmaku")
+        statusItem.button?.image = Self.makeStatusIcon()
         statusItem.menu = buildMenu()
+    }
+
+    /// 長さをずらした 3 本の流線。右から左に流れる弾幕を表す。
+    /// テンプレート画像なので、メニューバーの明暗に自動で追従する。
+    private static func makeStatusIcon() -> NSImage {
+        let bars: [(x: CGFloat, y: CGFloat, width: CGFloat)] = [
+            (4.5, 12.5, 10),
+            (1.5, 7.5, 12),
+            (6.5, 2.5, 8),
+        ]
+        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
+            NSColor.black.setFill()
+            for bar in bars {
+                NSBezierPath(
+                    roundedRect: NSRect(x: bar.x, y: bar.y, width: bar.width, height: 3),
+                    xRadius: 1.5,
+                    yRadius: 1.5
+                ).fill()
+            }
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = "danmaku"
+        return image
     }
 
     private func buildMenu() -> NSMenu {
