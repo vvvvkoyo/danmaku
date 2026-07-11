@@ -71,7 +71,8 @@ final class CommentRequestTests: XCTestCase {
     }
 
     func testInvalidColorFormatsAreRejected() {
-        for bad in ["FF0000", "#F00", "#GGGGGG", "red", "#FF00001"] {
+        // "#+12345" は UInt32(_:radix:) が "+" を符号として読める罠ケース。
+        for bad in ["FF0000", "#F00", "#GGGGGG", "red", "#FF00001", "#+12345"] {
             XCTAssertEqual(
                 Comment.parse(json: Data(#"{"text":"x","color":"\#(bad)"}"#.utf8)),
                 .failure(.invalidColor(bad)),

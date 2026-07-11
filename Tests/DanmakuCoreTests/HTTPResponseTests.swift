@@ -35,6 +35,16 @@ final class HTTPResponseTests: XCTestCase {
         XCTAssertEqual(json["error"] as? String, #"quote " and backslash \ inside"#)
     }
 
+    func testControlCharactersInMessageAreEscaped() throws {
+        // ユーザ入力（例: color に改行）がエラー文言へ埋め込まれてもボディは
+        // 正しい JSON のまま。
+        let message = "line\nbreak\ttab\u{0}null"
+        let response = HTTPResponse.badRequest(message)
+        let json = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: response.body) as? [String: Any])
+        XCTAssertEqual(json["error"] as? String, message)
+    }
+
     func testContentLengthMatchesBodyByteCount() {
         // 日本語などマルチバイトでも Content-Length はバイト数で数える。
         let response = HTTPResponse(status: 200, jsonBody: #"{"msg":"あ"}"#)

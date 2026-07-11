@@ -25,11 +25,19 @@ public struct HTTPResponse: Sendable, Equatable {
     public static let paused = HTTPResponse(status: 503, jsonBody: #"{"ok":false,"error":"paused"}"#)
 
     public static func badRequest(_ message: String) -> HTTPResponse {
-        // メッセージは自前のエラー文言のみ（ユーザ入力をそのまま含む場合がある）なので
-        // JSON エスケープだけ通しておく。
-        let escaped = message
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
+        // メッセージにはユーザ入力がそのまま含まれる場合があるため、JSON 文字列
+        // リテラルとして必須のエスケープ（\ " と制御文字）をすべて通す。
+        var escaped = ""
+        for scalar in message.unicodeScalars {
+            switch scalar {
+            case "\\": escaped += #"\\"#
+            case "\"": escaped += #"\""#
+            case let c where c.value < 0x20:
+                escaped += String(format: #"\u%04x"#, c.value)
+            default:
+                escaped.unicodeScalars.append(scalar)
+            }
+        }
         return HTTPResponse(status: 400, jsonBody: #"{"ok":false,"error":"\#(escaped)"}"#)
     }
 

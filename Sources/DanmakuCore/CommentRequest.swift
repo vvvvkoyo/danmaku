@@ -117,7 +117,10 @@ public struct Comment: Sendable, Equatable {
     private static func parseHexColor(_ raw: String) -> CommentStyle.RGB? {
         guard raw.count == 7, raw.hasPrefix("#") else { return nil }
         let hex = raw.dropFirst()
-        guard let value = UInt32(hex, radix: 16) else { return nil }
+        // UInt32(_:radix:) は先頭の "+" を符号として受けてしまうため、
+        // 全桁が ASCII の 16 進数字であることを先に確認する。
+        guard hex.allSatisfy({ $0.isHexDigit && $0.isASCII }),
+              let value = UInt32(hex, radix: 16) else { return nil }
         return CommentStyle.RGB(
             red: Double((value >> 16) & 0xFF) / 255.0,
             green: Double((value >> 8) & 0xFF) / 255.0,
