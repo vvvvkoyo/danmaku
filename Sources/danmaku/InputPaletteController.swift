@@ -91,8 +91,24 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         textField.focusRingType = .none
         textField.delegate = self
 
-        configureSegments(sizeSegments, labels: Self.sizePresets.map(\.label), action: #selector(sizeSegmentChanged))
-        configureSegments(speedSegments, labels: Self.speedPresets.map(\.label), action: #selector(speedSegmentChanged))
+        // ラベル文字（「サイズ」「速度」）は置かない。見た目で伝わる絵にする:
+        // サイズは「あ」の大きさそのもの、速度はカメ→ウサギ→稲妻。
+        configureSegments(
+            sizeSegments,
+            images: [9, 12, 15, 19].map { glyphImage("あ", fontSize: $0) },
+            action: #selector(sizeSegmentChanged))
+        for (index, preset) in Self.sizePresets.enumerated() {
+            sizeSegments.setToolTip("\(preset.label) \(Int(preset.points))pt", forSegment: index)
+        }
+        configureSegments(
+            speedSegments,
+            images: ["tortoise", "figure.walk", "hare", "bolt.fill"].map { name in
+                NSImage(systemSymbolName: name, accessibilityDescription: nil)!
+            },
+            action: #selector(speedSegmentChanged))
+        for (index, preset) in Self.speedPresets.enumerated() {
+            speedSegments.setToolTip("\(preset.label) ×\(preset.multiplier)", forSegment: index)
+        }
 
         let swatches = NSStackView()
         swatches.orientation = .horizontal
@@ -103,21 +119,23 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
             swatches.addArrangedSubview(button)
         }
 
-        detailButton.title = "詳細…"
-        detailButton.bezelStyle = .inline
-        detailButton.font = .systemFont(ofSize: 11)
+        detailButton.image = NSImage(systemSymbolName: "slider.horizontal.3", accessibilityDescription: "詳細調整")
+        detailButton.isBordered = false
         detailButton.setButtonType(.pushOnPushOff)
+        detailButton.contentTintColor = .secondaryLabelColor
+        detailButton.toolTip = "スライダーで微調整"
         detailButton.target = self
         detailButton.action = #selector(toggleDetail)
 
+        // 詳細アイコンは対象（サイズ・速度）のすぐ隣に置く。右端だと
+        // 何を詳細化するボタンなのか繋がりが見えない。
         let controls = NSStackView(views: [
-            caption("サイズ"), sizeSegments,
-            swatches,
-            caption("速度"), speedSegments,
-            detailButton,
+            sizeSegments, speedSegments, detailButton, swatches,
         ])
         controls.orientation = .horizontal
-        controls.spacing = 10
+        controls.spacing = 12
+        controls.setCustomSpacing(8, after: speedSegments)
+        controls.setCustomSpacing(18, after: detailButton)
 
         // 詳細行: スライダーで4択の間・外の値も選べる（対数スケール）
         sizeSlider.minValue = 0
@@ -133,12 +151,11 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         speedLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         speedLabel.textColor = .secondaryLabelColor
 
-        detailRow.setViews([
-            caption("サイズ"), sizeSlider, sizeLabel,
-            caption("速度"), speedSlider, speedLabel,
-        ], in: .leading)
+        // 詳細行にもラベル文字は置かない。値表示（pt / ×）だけで意味は通じる
+        detailRow.setViews([sizeSlider, sizeLabel, speedSlider, speedLabel], in: .leading)
         detailRow.orientation = .horizontal
         detailRow.spacing = 8
+        detailRow.setCustomSpacing(18, after: sizeLabel)
         detailRow.isHidden = true
 
         let root = NSStackView(views: [textField, controls, detailRow])
@@ -160,23 +177,34 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         return effect
     }
 
-    private func configureSegments(_ control: NSSegmentedControl, labels: [String], action: Selector) {
-        control.segmentCount = labels.count
-        for (index, label) in labels.enumerated() {
-            control.setLabel(label, forSegment: index)
-            control.setWidth(36, forSegment: index)
+    private func configureSegments(_ control: NSSegmentedControl, images: [NSImage], action: Selector) {
+        control.segmentCount = images.count
+        for (index, image) in images.enumerated() {
+            control.setImage(image, forSegment: index)
+            control.setWidth(34, forSegment: index)
         }
         control.segmentStyle = .roundRect
-        control.font = .systemFont(ofSize: 11)
         control.target = self
         control.action = action
     }
 
-    private func caption(_ title: String) -> NSTextField {
-        let label = NSTextField(labelWithString: title)
-        label.font = .systemFont(ofSize: 11)
-        label.textColor = .secondaryLabelColor
-        return label
+    /// 文字を isTemplate な画像にする。ライト/ダーク外観に自動で馴染ませるため
+    /// （setLabel の文字はフォントサイズを段ごとに変えられない）。
+    private func glyphImage(_ string: String, fontSize: CGFloat) -> NSImage {
+        let text = NSAttributedString(string: string, attributes: [
+            .font: NSFont.systemFont(ofSize: fontSize, weight: .medium),
+            .foregroundColor: NSColor.black,
+        ])
+        let size = text.size()
+        let image = NSImage(
+            size: NSSize(width: ceil(size.width), height: ceil(size.height)),
+            flipped: false
+        ) { _ in
+            text.draw(at: .zero)
+            return true
+        }
+        image.isTemplate = true
+        return image
     }
 
     private func makeSwatch(for color: PaletteColor) -> NSButton {
@@ -238,6 +266,7 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
 
     @objc private func toggleDetail() {
         detailRow.isHidden = detailButton.state != .on
+        detailButton.contentTintColor = detailRow.isHidden ? .secondaryLabelColor : .controlAccentColor
         let height = detailRow.isHidden ? Self.baseHeight : Self.expandedHeight
         var frame = panel.frame
         // 上端は固定して下に伸ばす（テキスト欄が動かないほうが打ちやすい）
