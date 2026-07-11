@@ -1,4 +1,5 @@
 .build/
+danmaku.app/
 .swiftpm/
 *.xcodeproj
 DerivedData/
