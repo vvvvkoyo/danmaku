@@ -4,28 +4,37 @@ import DanmakuCore
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let debugTint: Bool
-    // 画面 1 枚 = (window, controller) 1 組。マルチディスプレイ対応は
-    // NSScreen.screens を回してこの配列に足すだけにしてある。
-    private var overlays: [(window: OverlayWindow, controller: DanmakuScreenController)] = []
+    private var hub: DanmakuHub!
     private var server: HTTPServer?
+    private var rebuildTask: Task<Void, Never>?
 
     init(debugTint: Bool) {
         self.debugTint = debugTint
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        guard let screen = NSScreen.main else {
-            FileHandle.standardError.write(Data("danmaku: no screen available\n".utf8))
-            exit(1)
-        }
+        hub = DanmakuHub(debugTint: debugTint)
+        // 画面 0 枚（クラムシェル等）でも起動は続行し、画面が現れたら
+        // 通知経由で張り直す。常駐アプリなので「今画面がない」は異常ではない。
+        hub.rebuildOverlays()
 
-        let window = OverlayWindow(screen: screen, debugTint: debugTint)
-        let controller = DanmakuScreenController(window: window, screen: screen)
-        overlays.append((window, controller))
-        // accessory アプリはキーウィンドウになれないため makeKeyAndOrderFront は使えない。
-        window.orderFrontRegardless()
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(screenParametersDidChange),
+            name: NSApplication.didChangeScreenParametersNotification,
+            object: nil)
 
         startServer()
+    }
+
+    @objc private func screenParametersDidChange(_ notification: Notification) {
+        // ディスプレイの抜き差しでこの通知はバースト発火するためデバウンスする。
+        rebuildTask?.cancel()
+        rebuildTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled else { return }
+            self?.hub.rebuildOverlays()
+        }
     }
 
     private func startServer() {
@@ -34,7 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         do {
             let server = try HTTPServer(port: port) { comment in
                 Task { @MainActor [weak self] in
-                    self?.overlays.first?.controller.post(comment)
+                    self?.hub.post(comment)
                 }
             }
             server.start()

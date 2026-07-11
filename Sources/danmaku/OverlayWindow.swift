@@ -10,6 +10,9 @@ final class OverlayWindow: NSWindow {
             defer: false)
 
         isOpaque = false
+        // NSWindow のデフォルト（close で自己解放）のままだと、画面再構成での
+        // 作り直し時に ARC とのダブルリリースでクラッシュする。
+        isReleasedWhenClosed = false
         backgroundColor = .clear
         hasShadow = false
         ignoresMouseEvents = true
