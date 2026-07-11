@@ -19,10 +19,10 @@ final class DanmakuScreenController {
         self.screenSize = screen.frame.size
         self.scale = screen.backingScaleFactor
 
-        // レーンの高さは medium 基準で固定する。large のコメントは隣のレーンに
+        // レーンの高さはデフォルトサイズ基準で固定する。巨大なコメントは隣のレーンに
         // 縦がはみ出しうるが、弾幕はそれくらい賑やかでいい（レーンごとの可変高は
         // アロケータを複雑にする割に見た目の益がない）。
-        self.laneHeight = CommentStyle.Size.medium.fontSize * 1.4
+        self.laneHeight = CommentStyle.defaultFontSize * 1.4
         let usableHeight = screenSize.height * 0.9
         let laneCount = max(1, Int(usableHeight / laneHeight))
         self.allocator = LaneAllocator(laneCount: laneCount, screenWidth: screenSize.width)

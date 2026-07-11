@@ -15,28 +15,17 @@ public struct CommentStyle: Sendable, Equatable {
         public static let white = RGB(red: 1, green: 1, blue: 1)
     }
 
-    public enum Size: String, Sendable, Equatable, CaseIterable {
-        case small
-        case medium
-        case large
-
-        public var fontSize: Double {
-            switch self {
-            case .small: 24
-            case .medium: 40
-            case .large: 64
-            }
-        }
-    }
+    public static let defaultFontSize = 40.0
 
     public let color: RGB
-    public let size: Size
+    /// フォントサイズ（pt）。プリセット名からの変換は CommentRequest 側が担う。
+    public let fontSize: Double
     /// 基準速度（描画側が決める px/sec）に掛ける倍率。
     public let speedMultiplier: Double
 
-    public init(color: RGB = .white, size: Size = .medium, speedMultiplier: Double = 1.0) {
+    public init(color: RGB = .white, fontSize: Double = Self.defaultFontSize, speedMultiplier: Double = 1.0) {
         self.color = color
-        self.size = size
+        self.fontSize = fontSize
         self.speedMultiplier = speedMultiplier
     }
 

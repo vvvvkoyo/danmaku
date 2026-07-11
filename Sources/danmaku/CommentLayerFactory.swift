@@ -6,11 +6,14 @@ import DanmakuCore
 enum CommentLayerFactory {
     /// 縁取りがはみ出さないよう、描画領域に足す余白（ポイント）。
     private static let strokePadding: CGFloat = 4
+    /// ビットマップの最大辺（ピクセル）。Metal のテクスチャ上限に合わせる。
+    /// 巨大フォント×長文でも、フォントサイズは保ったまま描画解像度だけ落とす。
+    private static let maxBitmapDimension: CGFloat = 16384
 
     static func make(comment: Comment, scale: CGFloat) -> (layer: CALayer, size: CGSize)? {
         let style = comment.style
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.boldSystemFont(ofSize: style.size.fontSize),
+            .font: NSFont.boldSystemFont(ofSize: style.fontSize),
             .foregroundColor: NSColor(
                 srgbRed: style.color.red,
                 green: style.color.green,
@@ -29,11 +32,12 @@ enum CommentLayerFactory {
 
         // CATextLayer は .strokeWidth を無視するため、一度ビットマップに焼いてから
         // layer.contents に載せる。コメントは生成後に変化しないのでコストは 1 回きり。
-        guard let image = rasterize(text, size: size, scale: scale) else { return nil }
+        let cappedScale = min(scale, maxBitmapDimension / max(size.width, size.height))
+        guard let image = rasterize(text, size: size, scale: cappedScale) else { return nil }
 
         let layer = CALayer()
         layer.bounds = CGRect(origin: .zero, size: size)
-        layer.contentsScale = scale
+        layer.contentsScale = cappedScale
         layer.contents = image
         return (layer, size)
     }
