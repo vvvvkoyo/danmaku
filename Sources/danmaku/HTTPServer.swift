@@ -2,8 +2,8 @@ import Foundation
 import Network
 import DanmakuCore
 
-/// localhost 限定の HTTP サーバ。パース・ルーティング結果を Comment として
-/// コールバックに渡すだけで、描画のことは知らない。
+/// localhost 限定の HTTP サーバ。投稿はパースして Comment としてコールバックに
+/// 渡し、それ以外の GET はブラウザ投稿ページの静的ファイルとして配る。
 /// すべての I/O を単一の serial queue で処理するため実質シングルスレッド。
 final class HTTPServer: @unchecked Sendable {
     static let defaultPort: UInt16 = 25252
@@ -11,10 +11,17 @@ final class HTTPServer: @unchecked Sendable {
     private let listener: NWListener
     private let queue = DispatchQueue(label: "danmaku.http")
     private let pauseState: PauseState
+    private let staticSite: StaticSite?
     private let onComment: @Sendable (Comment) -> Void
 
-    init(port: UInt16, pauseState: PauseState, onComment: @escaping @Sendable (Comment) -> Void) throws {
+    init(
+        port: UInt16,
+        pauseState: PauseState,
+        staticSite: StaticSite? = nil,
+        onComment: @escaping @Sendable (Comment) -> Void
+    ) throws {
         self.pauseState = pauseState
+        self.staticSite = staticSite
         let params = NWParameters.tcp
         // 127.0.0.1 への明示バインド。外部インターフェースには決して開かない。
         params.requiredLocalEndpoint = NWEndpoint.hostPort(
@@ -97,6 +104,8 @@ final class HTTPServer: @unchecked Sendable {
             }
         case (_, "/healthz"), (_, "/comments"):
             return .methodNotAllowed
+        case ("GET", let path):
+            return staticSite?.response(for: path) ?? .notFound
         default:
             return .notFound
         }

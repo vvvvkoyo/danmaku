@@ -16,7 +16,7 @@ open danmaku.app
 - 全ディスプレイに同じコメントがミラーされる。ディスプレイの抜き差しにも追従する
 - 基本機能に権限は不要（右⌘連打の呼び出しだけ任意でアクセシビリティ許可が要る。後述）
 
-## 弾幕を流す3つの方法
+## 弾幕を流す4つの方法
 
 ### 1. 入力パレット（おすすめ）
 
@@ -64,6 +64,29 @@ Spotlight 風の入力欄が出る。
 
 `200 {"ok":true}`。起動確認用。
 
+### 4. ブラウザ投稿ページ（他の人に流してもらう）
+
+`GET /` でブラウザ用の投稿ページを配る（`scripts/make-app.sh` で `Web/` のビルド
+成果物が .app に同梱される）。ngrok などでトンネルすれば、インターネット越しの
+相手にブラウザだけで弾幕を流してもらえる:
+
+```sh
+ngrok http 25252    # 表示された URL を相手に共有するだけ
+```
+
+- コントロールは入力パレットと同等: 8色スウォッチ、サイズ4択（小/中/大/特大）、
+  速度4択（×0.5〜×4）、詳細を開くと対数スライダー（8〜800pt / 0.1〜20倍）と自由色
+- 一時停止中は投稿時に「いま一時停止中みたい」と表示される
+- URL を知っている人は誰でも投稿できる。公開範囲は URL の共有範囲で管理する
+  こと（ngrok の Basic 認証オプション等も使える）
+
+`swift run` 中に試すには、ビルド済みの dist を環境変数で指す:
+
+```sh
+(cd Web && npm run build)
+DANMAKU_WEB_ROOT=Web/dist swift run
+```
+
 #### 例
 
 ```sh
@@ -86,12 +109,18 @@ done
 swift build   # ビルド
 swift test    # DanmakuCore のユニットテスト（GUI 不要）
 swift run danmaku --debug-tint   # オーバーレイ範囲を薄ピンクで可視化（検証用）
+
+cd Web
+npm run dev    # 投稿ページの開発サーバ（/comments は :25252 の app に中継。要 swift run）
+npm test       # Vitest（Contract/ のフィクスチャ検証を含む）
 ```
 
-構成は 2 ターゲット:
+構成:
 
-- `Sources/DanmakuCore/` — 純粋ロジック（コメント検証、レーン割当、連打判定、HTTP パーサ）。AppKit 非依存でテスト対象はここ
+- `Sources/DanmakuCore/` — 純粋ロジック（コメント検証、レーン割当、連打判定、HTTP パーサ、静的パス解決）。AppKit 非依存でテスト対象はここ
 - `Sources/danmaku/` — AppKit / Network.framework のグルー（オーバーレイ、Core Animation 描画、NWListener、メニューバー、入力パレット）
+- `Web/` — ブラウザ投稿ページ（Vite + Svelte 5 + TypeScript）。app とは HTTP API だけで会話する
+- `Contract/` — API リクエストの共有フィクスチャ。Swift 側（受理/拒否）と Web 側（送信前検証）の両テストが同じファイルを読み、解釈のズレを検出する
 
 ## 既知の制限
 

@@ -1,5 +1,7 @@
 .build/
 danmaku.app/
+node_modules/
+Web/dist/
 .swiftpm/
 *.xcodeproj
 DerivedData/

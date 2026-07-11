@@ -1,0 +1,25 @@
+:root {
+  color-scheme: dark;
+  font-family: "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  color: #e8eaf0;
+  background:
+    radial-gradient(60rem 40rem at 85% -10%, rgba(89, 140, 255, 0.14), transparent 60%),
+    radial-gradient(50rem 35rem at -10% 110%, rgba(255, 140, 166, 0.1), transparent 60%),
+    #0d0f14;
+}
+
+#app {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 1.5rem;
+}

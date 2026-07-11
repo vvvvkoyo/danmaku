@@ -1,13 +1,20 @@
 import Foundation
 
-/// JSON ボディ付きの HTTP レスポンス。ワイヤ形式への直列化まで担当する。
+/// HTTP レスポンス。ワイヤ形式への直列化まで担当する。
 public struct HTTPResponse: Sendable, Equatable {
     public let status: Int
-    public let jsonBody: String
+    public let contentType: String
+    public let body: Data
 
-    public init(status: Int, jsonBody: String) {
+    public init(status: Int, contentType: String, body: Data) {
         self.status = status
-        self.jsonBody = jsonBody
+        self.contentType = contentType
+        self.body = body
+    }
+
+    /// API 応答用の JSON ショートハンド。静的ファイル配信は上の指定付き init を使う。
+    public init(status: Int, jsonBody: String) {
+        self.init(status: status, contentType: "application/json", body: Data(jsonBody.utf8))
     }
 
     public static let ok = HTTPResponse(status: 200, jsonBody: #"{"ok":true}"#)
@@ -27,17 +34,16 @@ public struct HTTPResponse: Sendable, Equatable {
     }
 
     public func serialize() -> Data {
-        let bodyData = Data(jsonBody.utf8)
         let reason = Self.reasonPhrases[status] ?? "Unknown"
         let head = """
         HTTP/1.1 \(status) \(reason)\r
-        Content-Type: application/json\r
-        Content-Length: \(bodyData.count)\r
+        Content-Type: \(contentType)\r
+        Content-Length: \(body.count)\r
         Connection: close\r
         \r
 
         """
-        return Data(head.utf8) + bodyData
+        return Data(head.utf8) + body
     }
 
     private static let reasonPhrases: [Int: String] = [

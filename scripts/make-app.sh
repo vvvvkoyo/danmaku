@@ -6,10 +6,15 @@ cd "$(dirname "$0")/.."
 
 swift build -c release
 
+# ブラウザ投稿ページ。ビルド成果物（静的ファイル）を Resources/web に同梱し、
+# app 自身が GET で配る。開発中の UI 作業は Web/ で npm run dev（要 app 起動）。
+(cd Web && npm install --no-fund --no-audit && npm run build)
+
 APP=danmaku.app
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/danmaku "$APP/Contents/MacOS/danmaku"
+cp -R Web/dist "$APP/Contents/Resources/web"
 
 # LSUIElement はコード側の setActivationPolicy(.accessory) と重複するが、
 # バンドル起動の瞬間に Dock アイコンが一瞬出るのを防ぐには plist 側にも要る。

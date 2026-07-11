@@ -30,7 +30,7 @@ final class HTTPResponseTests: XCTestCase {
     func testBodyIsValidJSON() throws {
         let response = HTTPResponse.badRequest(#"quote " and backslash \ inside"#)
         let json = try XCTUnwrap(
-            JSONSerialization.jsonObject(with: Data(response.jsonBody.utf8)) as? [String: Any])
+            JSONSerialization.jsonObject(with: response.body) as? [String: Any])
         XCTAssertEqual(json["ok"] as? Bool, false)
         XCTAssertEqual(json["error"] as? String, #"quote " and backslash \ inside"#)
     }
@@ -39,6 +39,14 @@ final class HTTPResponseTests: XCTestCase {
         // 日本語などマルチバイトでも Content-Length はバイト数で数える。
         let response = HTTPResponse(status: 200, jsonBody: #"{"msg":"あ"}"#)
         let wire = String(data: response.serialize(), encoding: .utf8)!
-        XCTAssertTrue(wire.contains("Content-Length: \(Data(response.jsonBody.utf8).count)\r\n"))
+        XCTAssertTrue(wire.contains("Content-Length: \(response.body.count)\r\n"))
+    }
+
+    func testStaticContentCarriesItsOwnContentType() {
+        let response = HTTPResponse(
+            status: 200, contentType: "text/html; charset=utf-8", body: Data("<html></html>".utf8))
+        let wire = String(data: response.serialize(), encoding: .utf8)!
+        XCTAssertTrue(wire.contains("Content-Type: text/html; charset=utf-8\r\n"))
+        XCTAssertTrue(wire.hasSuffix("<html></html>"))
     }
 }
