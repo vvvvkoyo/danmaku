@@ -106,7 +106,7 @@
 <main style="--accent: {color}">
   <header>
     <h1>danmaku</h1>
-    <p>コメントが弾幕になって、ホストの画面を流れていく</p>
+    <p>弾幕、しよう。</p>
   </header>
 
   <form onsubmit={submit}>
@@ -225,14 +225,14 @@
           <span class="detail-value">×{speed.toFixed(1)}</span>
         </label>
         <label class="detail-row">
-          <span class="detail-name">自由色</span>
+          <span class="detail-name">色</span>
           <input type="color" value={color} oninput={onColorPicker} />
           <span class="detail-value">{color.toUpperCase()}</span>
         </label>
       </div>
     {/if}
 
-    <button class="send" type="submit" disabled={!canSend}>流す</button>
+    <button class="send" type="submit" disabled={!canSend}>Fire</button>
   </form>
 
   {#if notice}
@@ -420,6 +420,7 @@
   .colors {
     display: flex;
     gap: 0.55rem;
+    padding-left: 5px;
   }
 
   .swatch {
