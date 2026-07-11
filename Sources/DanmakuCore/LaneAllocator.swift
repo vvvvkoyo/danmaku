@@ -33,13 +33,25 @@ public struct LaneAllocator: Sendable {
     /// レーン番号を返す。全レーンが塞がっている場合も拒否せず、
     /// 重なりが最小になるレーンを返す（弾幕は落とすより重ねるほうが楽しい）。
     public mutating func assignLane(width: Double, speed: Double, now: Double) -> Int {
+        var rng = SystemRandomNumberGenerator()
+        return assignLane(width: width, speed: speed, now: now, using: &rng)
+    }
+
+    /// 乱数注入版。テストはこちらを使う。
+    /// 空きレーンからは「上から詰める」のではなくランダムに選ぶ。ニコニコ式の
+    /// 上詰めは投稿がまばらだと最上段ばかりに固まり、デスクトップ全面という
+    /// キャンバスがまるで活きないため。
+    public mutating func assignLane<R: RandomNumberGenerator>(
+        width: Double, speed: Double, now: Double, using rng: inout R
+    ) -> Int {
+        var freeLanes: [Int] = []
         var bestLane = 0
         var smallestViolation = Double.infinity
 
         for lane in 0..<laneCount {
             guard let prev = lanes[lane] else {
-                occupy(lane: lane, width: width, speed: speed, now: now)
-                return lane
+                freeLanes.append(lane)
+                continue
             }
 
             // 等速直線運動なので、右端（発射時）と左端（到達時）の2点で
@@ -49,17 +61,16 @@ public struct LaneAllocator: Sendable {
             let violation = max(entryViolation, exitViolation)
 
             if violation <= 0 {
-                occupy(lane: lane, width: width, speed: speed, now: now)
-                return lane
-            }
-            if violation < smallestViolation {
+                freeLanes.append(lane)
+            } else if violation < smallestViolation {
                 smallestViolation = violation
                 bestLane = lane
             }
         }
 
-        occupy(lane: bestLane, width: width, speed: speed, now: now)
-        return bestLane
+        let lane = freeLanes.randomElement(using: &rng) ?? bestLane
+        occupy(lane: lane, width: width, speed: speed, now: now)
+        return lane
     }
 
     private mutating func occupy(lane: Int, width: Double, speed: Double, now: Double) {
