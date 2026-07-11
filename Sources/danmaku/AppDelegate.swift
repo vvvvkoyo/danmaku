@@ -7,6 +7,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var hub: DanmakuHub!
     private var server: HTTPServer?
     private var menuBar: MenuBarController?
+    private var palette: InputPaletteController?
+    // HotKey は Unmanaged.passUnretained、monitor はコールバック生存のため、
+    // どちらも強参照で持ち続ける必要がある。
+    private var hotKey: HotKey?
+    private var tapMonitor: ModifierTapMonitor?
     private var rebuildTask: Task<Void, Never>?
 
     init(debugTint: Bool) {
@@ -49,7 +54,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             server.start()
             self.server = server
-            menuBar = MenuBarController(hub: hub, port: port, openPalette: {})
+
+            let palette = InputPaletteController(hub: hub)
+            self.palette = palette
+            menuBar = MenuBarController(hub: hub, port: port, openPalette: { palette.show() })
+            hotKey = HotKey { palette.toggle() }
+            tapMonitor = ModifierTapMonitor { palette.toggle() }
         } catch {
             FileHandle.standardError.write(Data("danmaku: failed to start HTTP server: \(error)\n".utf8))
             exit(1)

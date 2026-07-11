@@ -1,14 +1,16 @@
 import AppKit
+import ApplicationServices
 import DanmakuCore
 
 /// メニューバーの常駐アイコンとメニュー。アプリの操作系はすべてここに集まる。
 @MainActor
-final class MenuBarController: NSObject {
+final class MenuBarController: NSObject, NSMenuDelegate {
     private let statusItem: NSStatusItem
     private let hub: DanmakuHub
     private let serverURL: String
     private let openPalette: () -> Void
     private var pauseItem: NSMenuItem!
+    private var accessibilityItem: NSMenuItem!
 
     init(hub: DanmakuHub, port: UInt16, openPalette: @escaping () -> Void) {
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -25,6 +27,7 @@ final class MenuBarController: NSObject {
 
     private func buildMenu() -> NSMenu {
         let menu = NSMenu()
+        menu.delegate = self
 
         pauseItem = NSMenuItem(title: "一時停止", action: #selector(togglePause), keyEquivalent: "")
         pauseItem.target = self
@@ -34,6 +37,13 @@ final class MenuBarController: NSObject {
         paletteItem.keyEquivalentModifierMask = [.option, .command]
         paletteItem.target = self
         menu.addItem(paletteItem)
+
+        accessibilityItem = NSMenuItem(
+            title: "右⌘ 2連打で入力を開く（要許可）…",
+            action: #selector(requestAccessibility),
+            keyEquivalent: "")
+        accessibilityItem.target = self
+        menu.addItem(accessibilityItem)
 
         menu.addItem(.separator())
 
@@ -47,6 +57,20 @@ final class MenuBarController: NSObject {
         menu.addItem(quitItem)
 
         return menu
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        // 許可はシステム設定側でいつでも変わりうるので、開くたびに現況を反映する
+        accessibilityItem.isHidden = AXIsProcessTrusted()
+    }
+
+    @objc private func requestAccessibility() {
+        // システムの許可ダイアログ（設定アプリへの誘導つき）を出す。
+        // 許可はいつでも取り消せて、未許可でも ⌥⌘D とこのメニューで全機能が使える。
+        // キーはリテラル直書き: 定数 kAXTrustedCheckOptionPrompt はグローバル変数で
+        // Swift 6 の並行性チェックに通らないため。
+        let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
+        AXIsProcessTrustedWithOptions(options)
     }
 
     @objc private func togglePause() {
