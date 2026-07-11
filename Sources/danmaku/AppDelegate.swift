@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let debugTint: Bool
     private var hub: DanmakuHub!
     private var server: HTTPServer?
+    private var menuBar: MenuBarController?
     private var rebuildTask: Task<Void, Never>?
 
     init(debugTint: Bool) {
@@ -41,13 +42,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let port = ProcessInfo.processInfo.environment["DANMAKU_PORT"]
             .flatMap(UInt16.init) ?? HTTPServer.defaultPort
         do {
-            let server = try HTTPServer(port: port) { comment in
+            let server = try HTTPServer(port: port, pauseState: hub.pauseState) { comment in
                 Task { @MainActor [weak self] in
                     self?.hub.post(comment)
                 }
             }
             server.start()
             self.server = server
+            menuBar = MenuBarController(hub: hub, port: port, openPalette: {})
         } catch {
             FileHandle.standardError.write(Data("danmaku: failed to start HTTP server: \(error)\n".utf8))
             exit(1)

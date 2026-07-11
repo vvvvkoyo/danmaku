@@ -10,9 +10,11 @@ final class HTTPServer: @unchecked Sendable {
 
     private let listener: NWListener
     private let queue = DispatchQueue(label: "danmaku.http")
+    private let pauseState: PauseState
     private let onComment: @Sendable (Comment) -> Void
 
-    init(port: UInt16, onComment: @escaping @Sendable (Comment) -> Void) throws {
+    init(port: UInt16, pauseState: PauseState, onComment: @escaping @Sendable (Comment) -> Void) throws {
+        self.pauseState = pauseState
         let params = NWParameters.tcp
         // 127.0.0.1 への明示バインド。外部インターフェースには決して開かない。
         params.requiredLocalEndpoint = NWEndpoint.hostPort(
@@ -83,6 +85,9 @@ final class HTTPServer: @unchecked Sendable {
         case ("GET", "/healthz"):
             return .ok
         case ("POST", "/comments"):
+            // pause の判定はパースより先。「受け付けていない」ことが支配的な
+            // 状態なので、ボディの良し悪しに関わらず 503 を返す。
+            guard !pauseState.isPaused else { return .paused }
             switch Comment.parse(json: request.body) {
             case .success(let comment):
                 onComment(comment)

@@ -21,6 +21,12 @@ final class HTTPResponseTests: XCTestCase {
         XCTAssertTrue(wire.hasSuffix(#"{"ok":false,"error":"\"text\" is required"}"#))
     }
 
+    func testPausedSerializesAs503() {
+        let wire = String(data: HTTPResponse.paused.serialize(), encoding: .utf8)!
+        XCTAssertTrue(wire.hasPrefix("HTTP/1.1 503 Service Unavailable\r\n"))
+        XCTAssertTrue(wire.hasSuffix(#"{"ok":false,"error":"paused"}"#))
+    }
+
     func testBodyIsValidJSON() throws {
         let response = HTTPResponse.badRequest(#"quote " and backslash \ inside"#)
         let json = try XCTUnwrap(

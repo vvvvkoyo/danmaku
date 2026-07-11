@@ -13,6 +13,9 @@ public struct HTTPResponse: Sendable, Equatable {
     public static let ok = HTTPResponse(status: 200, jsonBody: #"{"ok":true}"#)
     public static let notFound = HTTPResponse(status: 404, jsonBody: #"{"ok":false,"error":"not found"}"#)
     public static let methodNotAllowed = HTTPResponse(status: 405, jsonBody: #"{"ok":false,"error":"method not allowed"}"#)
+    /// 一時停止中の投稿への応答。黙って 200 で捨てると外部スクリプトに嘘を
+    /// つくことになるため、「一時的に受け付けない」を表す 503 を使う。
+    public static let paused = HTTPResponse(status: 503, jsonBody: #"{"ok":false,"error":"paused"}"#)
 
     public static func badRequest(_ message: String) -> HTTPResponse {
         // メッセージは自前のエラー文言のみ（ユーザ入力をそのまま含む場合がある）なので
@@ -42,5 +45,6 @@ public struct HTTPResponse: Sendable, Equatable {
         400: "Bad Request",
         404: "Not Found",
         405: "Method Not Allowed",
+        503: "Service Unavailable",
     ]
 }
