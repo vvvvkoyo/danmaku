@@ -34,7 +34,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         menu.addItem(pauseItem)
 
         let paletteItem = NSMenuItem(title: "弾幕入力…", action: #selector(showPalette), keyEquivalent: "d")
-        paletteItem.keyEquivalentModifierMask = [.option, .command]
+        paletteItem.keyEquivalentModifierMask = [.control, .option]
         paletteItem.target = self
         menu.addItem(paletteItem)
 
