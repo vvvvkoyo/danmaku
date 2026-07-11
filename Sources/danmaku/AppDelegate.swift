@@ -46,8 +46,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func startServer() {
         let port = ProcessInfo.processInfo.environment["DANMAKU_PORT"]
             .flatMap(UInt16.init) ?? HTTPServer.defaultPort
+        let staticSite = StaticSite.locate()
+        if let staticSite {
+            FileHandle.standardOutput.write(Data("danmaku: web ui from \(staticSite.root.path)\n".utf8))
+        }
         do {
-            let server = try HTTPServer(port: port, pauseState: hub.pauseState) { comment in
+            let server = try HTTPServer(port: port, pauseState: hub.pauseState, staticSite: staticSite) { comment in
                 Task { @MainActor [weak self] in
                     self?.hub.post(comment)
                 }
@@ -60,6 +64,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             menuBar = MenuBarController(hub: hub, port: port, openPalette: { palette.show() })
             hotKey = HotKey { palette.toggle() }
             tapMonitor = ModifierTapMonitor { palette.toggle() }
+
+            // ホットキーは自動テストから物理的に押せないため、パレットの
+            // 表示経路だけを切り離して検証するための開発用フック。
+            if ProcessInfo.processInfo.environment["DANMAKU_DEBUG_PALETTE"] != nil {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(1))
+                    palette.show()
+                    try? await Task.sleep(for: .seconds(1))
+                    FileHandle.standardError.write(Data("debug: \(palette.debugInfo)\n".utf8))
+                }
+            }
         } catch {
             FileHandle.standardError.write(Data("danmaku: failed to start HTTP server: \(error)\n".utf8))
             exit(1)

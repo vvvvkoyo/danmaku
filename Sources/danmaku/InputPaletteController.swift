@@ -74,6 +74,10 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         panel.makeFirstResponder(textField)
     }
 
+    var debugInfo: String {
+        "palette visible=\(panel.isVisible) frame=\(panel.frame) screens=\(NSScreen.screens.map(\.frame))"
+    }
+
     func hide() {
         // 置き去りのカラーピッカーは次に開くまで宙に浮くので道連れにする
         if NSColorPanel.sharedColorPanelExists, NSColorPanel.shared.isVisible {
@@ -177,11 +181,26 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
             controls.widthAnchor.constraint(equalTo: textField.widthAnchor),
             detailRow.widthAnchor.constraint(equalTo: textField.widthAnchor),
         ])
+        // 詳細行と上段をまたぐ制約は、両者が root 配下に揃った後でしか
+        // 張れない（共通の祖先がいない時点で activate すると NSException になり、
+        // AppKit に握りつぶされて以降の初期化が静かに死ぬ）。
+        NSLayoutConstraint.activate([
+            sizeSlider.leadingAnchor.constraint(equalTo: sizeSegments.leadingAnchor),
+            sizeLabel.trailingAnchor.constraint(equalTo: sizeSegments.trailingAnchor),
+            sizeSlider.trailingAnchor.constraint(equalTo: sizeLabel.leadingAnchor, constant: -6),
+
+            speedSlider.leadingAnchor.constraint(equalTo: speedSegments.leadingAnchor),
+            speedLabel.trailingAnchor.constraint(equalTo: speedSegments.trailingAnchor),
+            speedSlider.trailingAnchor.constraint(equalTo: speedLabel.leadingAnchor, constant: -6),
+
+            colorWell.leadingAnchor.constraint(equalTo: swatches.leadingAnchor),
+        ])
         return effect
     }
 
     /// 詳細行はスタックにせず、上段の各コントロールに端を合わせて置く。
     /// 「4択の真下にそのスライダー」という対応が縦の整列で読めるようにするため。
+    /// 上段とまたぐ制約は root 組み立て後に buildContent 側で張る。
     private func buildDetailRow() {
         sizeSlider.minValue = 0
         sizeSlider.maxValue = 1
@@ -208,18 +227,8 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         }
         NSLayoutConstraint.activate([
             detailRow.heightAnchor.constraint(equalToConstant: 26),
-
-            sizeSlider.leadingAnchor.constraint(equalTo: sizeSegments.leadingAnchor),
-            sizeLabel.trailingAnchor.constraint(equalTo: sizeSegments.trailingAnchor),
-            sizeSlider.trailingAnchor.constraint(equalTo: sizeLabel.leadingAnchor, constant: -6),
             sizeLabel.widthAnchor.constraint(equalToConstant: 42),
-
-            speedSlider.leadingAnchor.constraint(equalTo: speedSegments.leadingAnchor),
-            speedLabel.trailingAnchor.constraint(equalTo: speedSegments.trailingAnchor),
-            speedSlider.trailingAnchor.constraint(equalTo: speedLabel.leadingAnchor, constant: -6),
             speedLabel.widthAnchor.constraint(equalToConstant: 38),
-
-            colorWell.leadingAnchor.constraint(equalTo: swatches.leadingAnchor),
             colorWell.widthAnchor.constraint(equalToConstant: 44),
         ])
         detailRow.isHidden = true
