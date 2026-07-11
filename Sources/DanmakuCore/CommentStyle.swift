@@ -13,6 +13,11 @@ public struct CommentStyle: Sendable, Equatable {
         }
 
         public static let white = RGB(red: 1, green: 1, blue: 1)
+
+        /// ITU-R BT.601 の相対輝度。0.0（黒）〜1.0（白）。
+        public var luminance: Double {
+            0.299 * red + 0.587 * green + 0.114 * blue
+        }
     }
 
     public static let defaultFontSize = 40.0
