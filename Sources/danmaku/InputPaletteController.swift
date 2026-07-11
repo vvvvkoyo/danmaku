@@ -1,12 +1,37 @@
 import AppKit
 import DanmakuCore
 
+/// 折り返しに合わせて縦に伸びる NSTextField。素の NSTextField は編集中に
+/// intrinsicContentSize を再計算しないため、行数が増えても高さが変わらない。
+private final class GrowingTextField: NSTextField {
+    override var intrinsicContentSize: NSSize {
+        let width = preferredMaxLayoutWidth > 0 ? preferredMaxLayoutWidth : bounds.width
+        guard width > 0, let font else { return super.intrinsicContentSize }
+        // セルではなく stringValue から測る。編集中のセルは field editor と
+        // 同期しておらず古い高さを返すことがある。
+        let text = stringValue.isEmpty ? " " : stringValue
+        let rect = (text as NSString).boundingRect(
+            with: NSSize(width: width, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin],
+            attributes: [.font: font])
+        return NSSize(width: NSView.noIntrinsicMetric, height: ceil(rect.height) + 4)
+    }
+
+    override func textDidChange(_ notification: Notification) {
+        super.textDidChange(notification)
+        invalidateIntrinsicContentSize()
+    }
+}
+
 /// 入力パレットの UI と入力処理。Enter で発射して開いたまま、⌥Enter で改行、
 /// Esc で閉じる。サイズ・速度は4択ボタンが基本で、詳細を開くと真下に
 /// 対応するスライダー列が現れる（上下のカラムを揃えて対応関係を見せる）。
 @MainActor
 final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDelegate {
-    private static let panelWidth: CGFloat = 680
+    // コントロール行の実測 ≈496pt（●セグメント136 + ×セグメント152 +
+    // スウォッチ146 + 詳細アイコン + 間隔）に余白を足した値。
+    // これより広いと右側が間延びし、狭いとスペーサーが潰れる。
+    private static let panelWidth: CGFloat = 560
     private static let contentWidth: CGFloat = panelWidth - 32
 
     private static let sizePresets: [(label: String, points: Double)] = [
@@ -18,7 +43,7 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
 
     private let hub: DanmakuHub
     private let panel: PalettePanel
-    private let textField = NSTextField()
+    private let textField = GrowingTextField()
     private let sizeSegments = NSSegmentedControl()
     private let speedSegments = NSSegmentedControl()
     private let swatches = NSStackView()
@@ -76,6 +101,13 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
 
     var debugInfo: String {
         "palette visible=\(panel.isVisible) frame=\(panel.frame) screens=\(NSScreen.screens.map(\.frame))"
+    }
+
+    /// 開発用フック（DANMAKU_DEBUG_PALETTE）から複数行の伸縮を検証するための入口。
+    func debugSetText(_ text: String) {
+        textField.stringValue = text
+        textField.invalidateIntrinsicContentSize()
+        updatePanelHeight()
     }
 
     func hide() {
@@ -387,6 +419,7 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         hub.post(Comment(text: text, style: style))
         // テキストだけクリアして開いたまま = 連投できる。スタイルは保持
         textField.stringValue = ""
+        textField.invalidateIntrinsicContentSize()
         updatePanelHeight()
     }
 
@@ -394,6 +427,7 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
 
     func controlTextDidChange(_ notification: Notification) {
         // 折り返しで行数が変わったらパネルごと伸縮させる
+        textField.invalidateIntrinsicContentSize()
         updatePanelHeight()
     }
 

@@ -72,7 +72,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     try? await Task.sleep(for: .seconds(1))
                     palette.show()
                     try? await Task.sleep(for: .seconds(1))
-                    FileHandle.standardError.write(Data("debug: \(palette.debugInfo)\n".utf8))
+                    FileHandle.standardError.write(Data("debug: empty \(palette.debugInfo)\n".utf8))
+                    palette.debugSetText(String(repeating: "複数行に折り返すぐらい長いテキスト。", count: 5))
+                    try? await Task.sleep(for: .milliseconds(300))
+                    FileHandle.standardError.write(Data("debug: long \(palette.debugInfo)\n".utf8))
+                    palette.debugSetText("")
+                    try? await Task.sleep(for: .milliseconds(300))
+                    FileHandle.standardError.write(Data("debug: cleared \(palette.debugInfo)\n".utf8))
                 }
             }
         } catch {
