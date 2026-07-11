@@ -1,5 +1,6 @@
 <script lang="ts">
   import { slide } from 'svelte/transition'
+  import { renderSVG } from 'uqr'
   import { PALETTE } from './lib/palette'
   import {
     FONT_SIZE_RANGE,
@@ -28,6 +29,8 @@
   let speed = $state(1)
   let detailOpen = $state(false)
   let sending = $state(false)
+  let qrOpen = $state(false)
+  const qrSvg = $derived(renderSVG(location.href))
   let notice = $state<{ kind: 'paused' | 'error'; message: string } | null>(null)
   let flights = $state<Flight[]>([])
   let inputEl = $state<HTMLInputElement>()
@@ -232,11 +235,21 @@
       </div>
     {/if}
 
-    <button class="send" type="submit" disabled={!canSend}>Fire</button>
+    <button class="send" type="submit" disabled={!canSend}>送信</button>
   </form>
 
   {#if notice}
     <p class="notice {notice.kind}">{notice.message}</p>
+  {/if}
+
+  <button class="qr-toggle" type="button" onclick={() => (qrOpen = !qrOpen)}>
+    {qrOpen ? 'QR を閉じる' : 'このページの QR コードを表示'}
+  </button>
+
+  {#if qrOpen}
+    <div class="qr" transition:slide={{ duration: 180 }}>
+      {@html qrSvg}
+    </div>
   {/if}
 </main>
 
@@ -543,6 +556,33 @@
   .notice.error {
     color: #ff9c9c;
     background: rgba(255, 92, 92, 0.12);
+  }
+
+  .qr-toggle {
+    padding: 0;
+    border: none;
+    background: none;
+    color: #6b7080;
+    font-family: inherit;
+    font-size: 0.78rem;
+    cursor: pointer;
+    text-align: center;
+    transition: color 0.2s ease;
+  }
+
+  .qr-toggle:hover {
+    color: #c6cad6;
+  }
+
+  .qr {
+    display: grid;
+    place-items: center;
+  }
+
+  .qr :global(svg) {
+    width: min(14rem, 100%);
+    height: auto;
+    border-radius: 0.8rem;
   }
 
   @keyframes slide-in {
