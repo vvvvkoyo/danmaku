@@ -1,13 +1,13 @@
 import AppKit
 import DanmakuCore
 
-/// 入力パレットの UI と入力処理。Enter で発射して開いたまま、Esc で閉じる。
-/// サイズ・速度は4択ボタンが基本で、「詳細」を開くとスライダーで微調整できる。
+/// 入力パレットの UI と入力処理。Enter で発射して開いたまま、⌥Enter で改行、
+/// Esc で閉じる。サイズ・速度は4択ボタンが基本で、詳細を開くと真下に
+/// 対応するスライダー列が現れる（上下のカラムを揃えて対応関係を見せる）。
 @MainActor
 final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDelegate {
-    private static let panelWidth: CGFloat = 600
-    private static let baseHeight: CGFloat = 96
-    private static let expandedHeight: CGFloat = 132
+    private static let panelWidth: CGFloat = 680
+    private static let contentWidth: CGFloat = panelWidth - 32
 
     private static let sizePresets: [(label: String, points: Double)] = [
         ("小", 24), ("中", 40), ("大", 120), ("特大", 300),
@@ -21,8 +21,9 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
     private let textField = NSTextField()
     private let sizeSegments = NSSegmentedControl()
     private let speedSegments = NSSegmentedControl()
+    private let swatches = NSStackView()
     private let detailButton = NSButton()
-    private let detailRow = NSStackView()
+    private let detailRow = NSView()
     private let sizeSlider = NSSlider()
     private let sizeLabel = NSTextField(labelWithString: "")
     private let speedSlider = NSSlider()
@@ -40,12 +41,13 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
     init(hub: DanmakuHub) {
         self.hub = hub
         self.panel = PalettePanel(contentRect: NSRect(
-            x: 0, y: 0, width: Self.panelWidth, height: Self.baseHeight))
+            x: 0, y: 0, width: Self.panelWidth, height: 100))
         super.init()
         panel.delegate = self
         panel.contentView = buildContent()
         NSColorPanel.shared.showsAlpha = false
         syncControls()
+        updatePanelHeight()
     }
 
     // MARK: - 表示制御
@@ -98,6 +100,12 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         textField.drawsBackground = false
         textField.focusRingType = .none
         textField.delegate = self
+        // 折り返して縦に伸びる（パネルの高さは updatePanelHeight が追従させる）
+        textField.usesSingleLineMode = false
+        textField.cell?.wraps = true
+        textField.cell?.isScrollable = false
+        textField.maximumNumberOfLines = 0
+        textField.preferredMaxLayoutWidth = Self.contentWidth
 
         // ラベル文字（「サイズ」「速度」）は置かない。視覚言語をひとつに揃える:
         // サイズは●の大きさ（前注意的に伝わる）、速度は倍率の数値そのもの
@@ -123,7 +131,6 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         speedSegments.target = self
         speedSegments.action = #selector(speedSegmentChanged)
 
-        let swatches = NSStackView()
         swatches.orientation = .horizontal
         swatches.spacing = 6
         for color in PaletteColor.allCases {
@@ -149,31 +156,7 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         controls.orientation = .horizontal
         controls.spacing = 14
 
-        // 詳細行: スライダーで4択の間・外の値も選べる（対数スケール）
-        sizeSlider.minValue = 0
-        sizeSlider.maxValue = 1
-        sizeSlider.target = self
-        sizeSlider.action = #selector(sizeSliderChanged)
-        sizeLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
-        sizeLabel.textColor = .secondaryLabelColor
-        speedSlider.minValue = 0
-        speedSlider.maxValue = 1
-        speedSlider.target = self
-        speedSlider.action = #selector(speedSliderChanged)
-        speedLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
-        speedLabel.textColor = .secondaryLabelColor
-
-        colorWell.target = self
-        colorWell.action = #selector(colorWellChanged)
-        colorWell.toolTip = "スウォッチ以外の色"
-
-        // 詳細行にもラベル文字は置かない。値表示（pt / ×）だけで意味は通じる
-        detailRow.setViews([sizeSlider, sizeLabel, speedSlider, speedLabel, colorWell], in: .leading)
-        detailRow.orientation = .horizontal
-        detailRow.spacing = 8
-        detailRow.setCustomSpacing(18, after: sizeLabel)
-        detailRow.setCustomSpacing(18, after: speedLabel)
-        detailRow.isHidden = true
+        buildDetailRow()
 
         let root = NSStackView(views: [textField, controls, detailRow])
         root.orientation = .vertical
@@ -185,16 +168,61 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         effect.addSubview(root)
         NSLayoutConstraint.activate([
             root.topAnchor.constraint(equalTo: effect.topAnchor),
+            root.bottomAnchor.constraint(equalTo: effect.bottomAnchor),
             root.leadingAnchor.constraint(equalTo: effect.leadingAnchor),
             root.trailingAnchor.constraint(equalTo: effect.trailingAnchor),
-            textField.widthAnchor.constraint(equalToConstant: Self.panelWidth - 32),
+            textField.widthAnchor.constraint(equalToConstant: Self.contentWidth),
             // 行がテキスト欄と同じ幅に広がらないとスペーサーが潰れて
             // 詳細アイコンが右端に寄らない
             controls.widthAnchor.constraint(equalTo: textField.widthAnchor),
-            sizeSlider.widthAnchor.constraint(equalToConstant: 140),
-            speedSlider.widthAnchor.constraint(equalToConstant: 140),
+            detailRow.widthAnchor.constraint(equalTo: textField.widthAnchor),
         ])
         return effect
+    }
+
+    /// 詳細行はスタックにせず、上段の各コントロールに端を合わせて置く。
+    /// 「4択の真下にそのスライダー」という対応が縦の整列で読めるようにするため。
+    private func buildDetailRow() {
+        sizeSlider.minValue = 0
+        sizeSlider.maxValue = 1
+        sizeSlider.target = self
+        sizeSlider.action = #selector(sizeSliderChanged)
+        sizeLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        sizeLabel.textColor = .secondaryLabelColor
+        sizeLabel.alignment = .right
+        speedSlider.minValue = 0
+        speedSlider.maxValue = 1
+        speedSlider.target = self
+        speedSlider.action = #selector(speedSliderChanged)
+        speedLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        speedLabel.textColor = .secondaryLabelColor
+        speedLabel.alignment = .right
+        colorWell.target = self
+        colorWell.action = #selector(colorWellChanged)
+        colorWell.toolTip = "スウォッチ以外の色"
+
+        for view in [sizeSlider, sizeLabel, speedSlider, speedLabel, colorWell] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            detailRow.addSubview(view)
+            view.centerYAnchor.constraint(equalTo: detailRow.centerYAnchor).isActive = true
+        }
+        NSLayoutConstraint.activate([
+            detailRow.heightAnchor.constraint(equalToConstant: 26),
+
+            sizeSlider.leadingAnchor.constraint(equalTo: sizeSegments.leadingAnchor),
+            sizeLabel.trailingAnchor.constraint(equalTo: sizeSegments.trailingAnchor),
+            sizeSlider.trailingAnchor.constraint(equalTo: sizeLabel.leadingAnchor, constant: -6),
+            sizeLabel.widthAnchor.constraint(equalToConstant: 42),
+
+            speedSlider.leadingAnchor.constraint(equalTo: speedSegments.leadingAnchor),
+            speedLabel.trailingAnchor.constraint(equalTo: speedSegments.trailingAnchor),
+            speedSlider.trailingAnchor.constraint(equalTo: speedLabel.leadingAnchor, constant: -6),
+            speedLabel.widthAnchor.constraint(equalToConstant: 38),
+
+            colorWell.leadingAnchor.constraint(equalTo: swatches.leadingAnchor),
+            colorWell.widthAnchor.constraint(equalToConstant: 44),
+        ])
+        detailRow.isHidden = true
     }
 
     private func configureSegments(_ control: NSSegmentedControl, images: [NSImage], action: Selector) {
@@ -292,12 +320,7 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
     @objc private func toggleDetail() {
         detailRow.isHidden = detailButton.state != .on
         detailButton.contentTintColor = detailRow.isHidden ? .secondaryLabelColor : .controlAccentColor
-        let height = detailRow.isHidden ? Self.baseHeight : Self.expandedHeight
-        var frame = panel.frame
-        // 上端は固定して下に伸ばす（テキスト欄が動かないほうが打ちやすい）
-        frame.origin.y += frame.height - height
-        frame.size.height = height
-        panel.setFrame(frame, display: true, animate: false)
+        updatePanelHeight()
     }
 
     @objc private func swatchClicked(_ sender: NSButton) {
@@ -332,6 +355,19 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
             srgbRed: colorValue.red, green: colorValue.green, blue: colorValue.blue, alpha: 1)
     }
 
+    /// 中身（テキストの行数・詳細行の開閉）に合わせてパネルの高さを変える。
+    /// 上端を固定して下に伸ばす — テキスト欄が動かないほうが打ちやすい。
+    private func updatePanelHeight() {
+        guard let content = panel.contentView else { return }
+        content.layoutSubtreeIfNeeded()
+        let height = content.fittingSize.height
+        guard abs(height - panel.frame.height) > 0.5 else { return }
+        var frame = panel.frame
+        frame.origin.y += frame.height - height
+        frame.size.height = height
+        panel.setFrame(frame, display: true)
+    }
+
     private func fire() {
         let text = textField.stringValue
         guard !text.isEmpty else { return }
@@ -342,9 +378,15 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         hub.post(Comment(text: text, style: style))
         // テキストだけクリアして開いたまま = 連投できる。スタイルは保持
         textField.stringValue = ""
+        updatePanelHeight()
     }
 
     // MARK: - NSTextFieldDelegate
+
+    func controlTextDidChange(_ notification: Notification) {
+        // 折り返しで行数が変わったらパネルごと伸縮させる
+        updatePanelHeight()
+    }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
         switch commandSelector {
@@ -357,6 +399,7 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
             hide()
             return true
         default:
+            // ⌥Enter（insertNewlineIgnoringFieldEditor）は既定動作に任せて改行になる
             return false
         }
     }
