@@ -27,10 +27,13 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
     private let sizeLabel = NSTextField(labelWithString: "")
     private let speedSlider = NSSlider()
     private let speedLabel = NSTextField(labelWithString: "")
+    private let colorWell = NSColorWell(style: .minimal)
     private var colorButtons: [PaletteColor: NSButton] = [:]
 
     // スタイル設定はパネルを閉じても保持する（次の一発をすぐ撃てるように）。
-    private var selectedColor: PaletteColor = .white
+    // 色は RGB 値が唯一の真実。スウォッチはその値へのショートカットにすぎない
+    // （カラーウェルの自由色も同格に扱えるように、選択状態を列挙で持たない）。
+    private var colorValue: CommentStyle.RGB = .white
     private var fontSizeValue: Double = CommentStyle.defaultFontSize
     private var speedValue: Double = 1.0
 
@@ -41,7 +44,7 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         super.init()
         panel.delegate = self
         panel.contentView = buildContent()
-        selectColor(.white)
+        NSColorPanel.shared.showsAlpha = false
         syncControls()
     }
 
@@ -70,6 +73,10 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
     }
 
     func hide() {
+        // 置き去りのカラーピッカーは次に開くまで宙に浮くので道連れにする
+        if NSColorPanel.sharedColorPanelExists, NSColorPanel.shared.isVisible {
+            NSColorPanel.shared.orderOut(nil)
+        }
         panel.orderOut(nil)
     }
 
@@ -80,9 +87,10 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         effect.material = .hudWindow
         effect.blendingMode = .behindWindow
         effect.state = .active
-        effect.wantsLayer = true
-        effect.layer!.cornerRadius = 12
-        effect.layer!.masksToBounds = true
+        // 角丸は layer.cornerRadius ではなく maskImage で切る。layer のクリップは
+        // 描画結果にしか効かず、背後のブラー領域が四角のまま残って
+        // 「角丸の下に四角い板がいる」見た目になる。
+        effect.maskImage = Self.roundedRectMask(cornerRadius: 12)
 
         textField.placeholderString = "コメントを入力…"
         textField.font = .systemFont(ofSize: 20)
@@ -155,11 +163,16 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         speedLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         speedLabel.textColor = .secondaryLabelColor
 
+        colorWell.target = self
+        colorWell.action = #selector(colorWellChanged)
+        colorWell.toolTip = "スウォッチ以外の色"
+
         // 詳細行にもラベル文字は置かない。値表示（pt / ×）だけで意味は通じる
-        detailRow.setViews([sizeSlider, sizeLabel, speedSlider, speedLabel], in: .leading)
+        detailRow.setViews([sizeSlider, sizeLabel, speedSlider, speedLabel, colorWell], in: .leading)
         detailRow.orientation = .horizontal
         detailRow.spacing = 8
         detailRow.setCustomSpacing(18, after: sizeLabel)
+        detailRow.setCustomSpacing(18, after: speedLabel)
         detailRow.isHidden = true
 
         let root = NSStackView(views: [textField, controls, detailRow])
@@ -193,6 +206,19 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         control.segmentStyle = .roundRect
         control.target = self
         control.action = action
+    }
+
+    /// 9-slice で任意サイズに伸びる角丸マスク。
+    private static func roundedRectMask(cornerRadius radius: CGFloat) -> NSImage {
+        let edge = radius * 2 + 1
+        let image = NSImage(size: NSSize(width: edge, height: edge), flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+        image.resizingMode = .stretch
+        return image
     }
 
     /// ●を isTemplate な画像にする（ライト/ダーク外観に自動追従）。
@@ -277,18 +303,21 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
     @objc private func swatchClicked(_ sender: NSButton) {
         guard let id = sender.identifier?.rawValue,
               let color = PaletteColor(rawValue: id) else { return }
-        selectColor(color)
+        colorValue = color.rgb
+        syncControls()
     }
 
-    private func selectColor(_ color: PaletteColor) {
-        selectedColor = color
-        for (paletteColor, button) in colorButtons {
-            button.layer!.borderWidth = paletteColor == color ? 2.5 : 0
-        }
+    @objc private func colorWellChanged() {
+        guard let srgb = colorWell.color.usingColorSpace(.sRGB) else { return }
+        colorValue = CommentStyle.RGB(
+            red: srgb.redComponent,
+            green: srgb.greenComponent,
+            blue: srgb.blueComponent)
+        syncControls()
     }
 
-    /// 値（fontSizeValue / speedValue）を唯一の真実として、
-    /// セグメント・スライダー・ラベルの表示をそこへ合わせる。
+    /// 値（colorValue / fontSizeValue / speedValue）を唯一の真実として、
+    /// セグメント・スライダー・スウォッチ・カラーウェルの表示をそこへ合わせる。
     private func syncControls() {
         sizeSegments.selectedSegment = Self.sizePresets.firstIndex { $0.points == fontSizeValue } ?? -1
         speedSegments.selectedSegment = Self.speedPresets.firstIndex { $0.multiplier == speedValue } ?? -1
@@ -296,13 +325,18 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         speedSlider.doubleValue = Self.position(for: speedValue, in: Comment.speedRange)
         sizeLabel.stringValue = "\(Int(fontSizeValue))pt"
         speedLabel.stringValue = String(format: "×%.1f", speedValue)
+        for (paletteColor, button) in colorButtons {
+            button.layer!.borderWidth = paletteColor.rgb == colorValue ? 2.5 : 0
+        }
+        colorWell.color = NSColor(
+            srgbRed: colorValue.red, green: colorValue.green, blue: colorValue.blue, alpha: 1)
     }
 
     private func fire() {
         let text = textField.stringValue
         guard !text.isEmpty else { return }
         let style = CommentStyle(
-            color: selectedColor.rgb,
+            color: colorValue,
             fontSize: fontSizeValue,
             speedMultiplier: speedValue)
         hub.post(Comment(text: text, style: style))
@@ -330,7 +364,14 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
     // MARK: - NSWindowDelegate
 
     func windowDidResignKey(_ notification: Notification) {
-        // 外をクリックしたら閉じる（Spotlight と同じ振る舞い）
-        hide()
+        // 外をクリックしたら閉じる（Spotlight と同じ振る舞い）。ただし
+        // カラーピッカー（自アプリ内の別ウィンドウ）へ移っただけなら開いたまま。
+        // 新しいキーウィンドウの確定は resign より後なので 1 ターン待って見る。
+        Task { @MainActor [weak self] in
+            guard let self, self.panel.isVisible else { return }
+            if NSApp.keyWindow == nil {
+                self.hide()
+            }
+        }
     }
 }
