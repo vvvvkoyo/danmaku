@@ -2,30 +2,47 @@ import AppKit
 import DanmakuCore
 
 /// 入力パレットの UI と入力処理。Enter で発射して開いたまま、Esc で閉じる。
+/// サイズ・速度は4択ボタンが基本で、「詳細」を開くとスライダーで微調整できる。
 @MainActor
 final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDelegate {
-    private static let panelWidth: CGFloat = 560
-    private static let panelHeight: CGFloat = 96
+    private static let panelWidth: CGFloat = 600
+    private static let baseHeight: CGFloat = 96
+    private static let expandedHeight: CGFloat = 132
+
+    private static let sizePresets: [(label: String, points: Double)] = [
+        ("小", 24), ("中", 40), ("大", 120), ("特大", 300),
+    ]
+    private static let speedPresets: [(label: String, multiplier: Double)] = [
+        ("遅", 0.5), ("普", 1.0), ("速", 2.0), ("爆", 4.0),
+    ]
 
     private let hub: DanmakuHub
     private let panel: PalettePanel
     private let textField = NSTextField()
+    private let sizeSegments = NSSegmentedControl()
+    private let speedSegments = NSSegmentedControl()
+    private let detailButton = NSButton()
+    private let detailRow = NSStackView()
     private let sizeSlider = NSSlider()
     private let sizeLabel = NSTextField(labelWithString: "")
     private let speedSlider = NSSlider()
     private let speedLabel = NSTextField(labelWithString: "")
     private var colorButtons: [PaletteColor: NSButton] = [:]
+
     // スタイル設定はパネルを閉じても保持する（次の一発をすぐ撃てるように）。
     private var selectedColor: PaletteColor = .white
+    private var fontSizeValue: Double = CommentStyle.defaultFontSize
+    private var speedValue: Double = 1.0
 
     init(hub: DanmakuHub) {
         self.hub = hub
         self.panel = PalettePanel(contentRect: NSRect(
-            x: 0, y: 0, width: Self.panelWidth, height: Self.panelHeight))
+            x: 0, y: 0, width: Self.panelWidth, height: Self.baseHeight))
         super.init()
         panel.delegate = self
         panel.contentView = buildContent()
         selectColor(.white)
+        syncControls()
     }
 
     // MARK: - 表示制御
@@ -46,7 +63,7 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         if let frame = screen?.frame {
             panel.setFrameOrigin(NSPoint(
                 x: frame.midX - Self.panelWidth / 2,
-                y: frame.maxY - frame.height / 4 - Self.panelHeight))
+                y: frame.maxY - frame.height / 4 - panel.frame.height))
         }
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(textField)
@@ -59,8 +76,7 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
     // MARK: - UI 構築
 
     private func buildContent() -> NSView {
-        let effect = NSVisualEffectView(frame: NSRect(
-            x: 0, y: 0, width: Self.panelWidth, height: Self.panelHeight))
+        let effect = NSVisualEffectView()
         effect.material = .hudWindow
         effect.blendingMode = .behindWindow
         effect.state = .active
@@ -75,21 +91,8 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         textField.focusRingType = .none
         textField.delegate = self
 
-        sizeSlider.minValue = 0
-        sizeSlider.maxValue = 1
-        sizeSlider.target = self
-        sizeSlider.action = #selector(sliderChanged)
-        sizeSlider.doubleValue = Self.position(for: CommentStyle.defaultFontSize, in: Comment.fontSizeRange)
-        sizeLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
-        sizeLabel.textColor = .secondaryLabelColor
-
-        speedSlider.minValue = 0
-        speedSlider.maxValue = 1
-        speedSlider.target = self
-        speedSlider.action = #selector(sliderChanged)
-        speedSlider.doubleValue = Self.position(for: 1.0, in: Comment.speedRange)
-        speedLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
-        speedLabel.textColor = .secondaryLabelColor
+        configureSegments(sizeSegments, labels: Self.sizePresets.map(\.label), action: #selector(sizeSegmentChanged))
+        configureSegments(speedSegments, labels: Self.speedPresets.map(\.label), action: #selector(speedSegmentChanged))
 
         let swatches = NSStackView()
         swatches.orientation = .horizontal
@@ -100,15 +103,45 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
             swatches.addArrangedSubview(button)
         }
 
-        let sizeGroup = labeled("サイズ", control: sizeSlider, value: sizeLabel)
-        let speedGroup = labeled("速度", control: speedSlider, value: speedLabel)
+        detailButton.title = "詳細…"
+        detailButton.bezelStyle = .inline
+        detailButton.font = .systemFont(ofSize: 11)
+        detailButton.setButtonType(.pushOnPushOff)
+        detailButton.target = self
+        detailButton.action = #selector(toggleDetail)
 
-        let controls = NSStackView(views: [sizeGroup, swatches, speedGroup])
+        let controls = NSStackView(views: [
+            caption("サイズ"), sizeSegments,
+            swatches,
+            caption("速度"), speedSegments,
+            detailButton,
+        ])
         controls.orientation = .horizontal
-        controls.spacing = 16
-        controls.distribution = .fill
+        controls.spacing = 10
 
-        let root = NSStackView(views: [textField, controls])
+        // 詳細行: スライダーで4択の間・外の値も選べる（対数スケール）
+        sizeSlider.minValue = 0
+        sizeSlider.maxValue = 1
+        sizeSlider.target = self
+        sizeSlider.action = #selector(sizeSliderChanged)
+        sizeLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        sizeLabel.textColor = .secondaryLabelColor
+        speedSlider.minValue = 0
+        speedSlider.maxValue = 1
+        speedSlider.target = self
+        speedSlider.action = #selector(speedSliderChanged)
+        speedLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        speedLabel.textColor = .secondaryLabelColor
+
+        detailRow.setViews([
+            caption("サイズ"), sizeSlider, sizeLabel,
+            caption("速度"), speedSlider, speedLabel,
+        ], in: .leading)
+        detailRow.orientation = .horizontal
+        detailRow.spacing = 8
+        detailRow.isHidden = true
+
+        let root = NSStackView(views: [textField, controls, detailRow])
         root.orientation = .vertical
         root.alignment = .leading
         root.spacing = 10
@@ -118,25 +151,32 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         effect.addSubview(root)
         NSLayoutConstraint.activate([
             root.topAnchor.constraint(equalTo: effect.topAnchor),
-            root.bottomAnchor.constraint(equalTo: effect.bottomAnchor),
             root.leadingAnchor.constraint(equalTo: effect.leadingAnchor),
             root.trailingAnchor.constraint(equalTo: effect.trailingAnchor),
             textField.widthAnchor.constraint(equalToConstant: Self.panelWidth - 32),
-            sizeSlider.widthAnchor.constraint(equalToConstant: 90),
-            speedSlider.widthAnchor.constraint(equalToConstant: 90),
+            sizeSlider.widthAnchor.constraint(equalToConstant: 140),
+            speedSlider.widthAnchor.constraint(equalToConstant: 140),
         ])
-        updateValueLabels()
         return effect
     }
 
-    private func labeled(_ title: String, control: NSView, value: NSTextField) -> NSView {
-        let caption = NSTextField(labelWithString: title)
-        caption.font = .systemFont(ofSize: 11)
-        caption.textColor = .secondaryLabelColor
-        let row = NSStackView(views: [caption, control, value])
-        row.orientation = .horizontal
-        row.spacing = 6
-        return row
+    private func configureSegments(_ control: NSSegmentedControl, labels: [String], action: Selector) {
+        control.segmentCount = labels.count
+        for (index, label) in labels.enumerated() {
+            control.setLabel(label, forSegment: index)
+            control.setWidth(36, forSegment: index)
+        }
+        control.segmentStyle = .roundRect
+        control.font = .systemFont(ofSize: 11)
+        control.target = self
+        control.action = action
+    }
+
+    private func caption(_ title: String) -> NSTextField {
+        let label = NSTextField(labelWithString: title)
+        label.font = .systemFont(ofSize: 11)
+        label.textColor = .secondaryLabelColor
+        return label
     }
 
     private func makeSwatch(for color: PaletteColor) -> NSButton {
@@ -172,18 +212,38 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         return (Foundation.log(value) - logLower) / (logUpper - logLower)
     }
 
-    private var currentFontSize: Double {
-        Self.value(at: sizeSlider.doubleValue, in: Comment.fontSizeRange).rounded()
-    }
-
-    private var currentSpeed: Double {
-        (Self.value(at: speedSlider.doubleValue, in: Comment.speedRange) * 10).rounded() / 10
-    }
-
     // MARK: - アクション
 
-    @objc private func sliderChanged() {
-        updateValueLabels()
+    @objc private func sizeSegmentChanged() {
+        guard sizeSegments.selectedSegment >= 0 else { return }
+        fontSizeValue = Self.sizePresets[sizeSegments.selectedSegment].points
+        syncControls()
+    }
+
+    @objc private func speedSegmentChanged() {
+        guard speedSegments.selectedSegment >= 0 else { return }
+        speedValue = Self.speedPresets[speedSegments.selectedSegment].multiplier
+        syncControls()
+    }
+
+    @objc private func sizeSliderChanged() {
+        fontSizeValue = Self.value(at: sizeSlider.doubleValue, in: Comment.fontSizeRange).rounded()
+        syncControls()
+    }
+
+    @objc private func speedSliderChanged() {
+        speedValue = (Self.value(at: speedSlider.doubleValue, in: Comment.speedRange) * 10).rounded() / 10
+        syncControls()
+    }
+
+    @objc private func toggleDetail() {
+        detailRow.isHidden = detailButton.state != .on
+        let height = detailRow.isHidden ? Self.baseHeight : Self.expandedHeight
+        var frame = panel.frame
+        // 上端は固定して下に伸ばす（テキスト欄が動かないほうが打ちやすい）
+        frame.origin.y += frame.height - height
+        frame.size.height = height
+        panel.setFrame(frame, display: true, animate: false)
     }
 
     @objc private func swatchClicked(_ sender: NSButton) {
@@ -199,9 +259,15 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         }
     }
 
-    private func updateValueLabels() {
-        sizeLabel.stringValue = "\(Int(currentFontSize))pt"
-        speedLabel.stringValue = String(format: "×%.1f", currentSpeed)
+    /// 値（fontSizeValue / speedValue）を唯一の真実として、
+    /// セグメント・スライダー・ラベルの表示をそこへ合わせる。
+    private func syncControls() {
+        sizeSegments.selectedSegment = Self.sizePresets.firstIndex { $0.points == fontSizeValue } ?? -1
+        speedSegments.selectedSegment = Self.speedPresets.firstIndex { $0.multiplier == speedValue } ?? -1
+        sizeSlider.doubleValue = Self.position(for: fontSizeValue, in: Comment.fontSizeRange)
+        speedSlider.doubleValue = Self.position(for: speedValue, in: Comment.speedRange)
+        sizeLabel.stringValue = "\(Int(fontSizeValue))pt"
+        speedLabel.stringValue = String(format: "×%.1f", speedValue)
     }
 
     private func fire() {
@@ -209,8 +275,8 @@ final class InputPaletteController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         guard !text.isEmpty else { return }
         let style = CommentStyle(
             color: selectedColor.rgb,
-            fontSize: currentFontSize,
-            speedMultiplier: currentSpeed)
+            fontSize: fontSizeValue,
+            speedMultiplier: speedValue)
         hub.post(Comment(text: text, style: style))
         // テキストだけクリアして開いたまま = 連投できる。スタイルは保持
         textField.stringValue = ""
